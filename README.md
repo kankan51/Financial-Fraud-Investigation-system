@@ -64,6 +64,33 @@ The case for the LLM layer is not higher raw accuracy on easy cases. It is avoid
 
 *Small sample (48 cases); treat this as an early signal, not a benchmark.*
 
+## Known limitations and potential biases
+
+This is an early-stage project on public data. These are the biases I think could affect the results, and what I would check. Items marked *untested* have not been measured yet.
+
+**Data**
+- **Label bias.** IEEE-CIS fraud labels come from chargebacks and confirmations, so fraud that was never reported is labelled "legitimate". The agent only counts a prior label once it is 7 days old, to mirror this delay.
+- **Class imbalance (3.5% fraud).** Class weighting helps recall but distorts the scores, so a score of 0.45 is not a 45% probability and the 0.5 cutoff is somewhat arbitrary. *Calibration is untested.*
+- **Temporal drift.** The data covers one time window, and fraud patterns change. Validation is temporal (train on earlier data, validate on later) but on a single split.
+- **Proxy accounts.** The dataset has no user ID, so `card1 + addr1` stands in for an account. This can merge different people or split one, which makes account-history evidence less reliable.
+- **Representation.** The data comes from a single processor's e-commerce traffic and may not generalise to other portfolios or markets.
+
+**Model**
+- **Proxy bias against groups.** Address, email domain, device and geography can act as proxies for region or income. The dataset has no protected attributes, so group fairness cannot be measured directly. *False-positive rates by device, email domain and region are untested.*
+- **New-customer bias.** An account with no history cannot be confirmed as legitimate, so new customers may be escalated more often. *Untested.*
+- **Anonymised features.** V1-V339, C1-C14 and D1-D15 have no public meaning, so it is not possible to audit what they encode. The agent is instructed to say so instead of guessing.
+- **Count-based metrics.** PR-AUC treats a small and a large transaction equally. A cost-weighted metric would be a better fit for real use.
+
+**Agent and human loop**
+- **Anchoring.** The agent sees the ML score and SHAP evidence first and may mostly echo them. *Not yet tested by hiding the score.*
+- **Conservatism.** 37 of 48 cases (77%) were escalated. "Needs human review" is a safe default, so accuracy on the 11 decisive cases should be read together with how often the agent chooses to decide.
+- **Evaluation sample.** The 48 cases are a small sample. A larger, randomly drawn sample is needed before drawing firm conclusions.
+- **Selective labels.** In production, only flagged cases would be reviewed, so fraud that is auto-approved never gets corrected and the feedback loop could reinforce the model's blind spots.
+- **Automation bias.** An analyst shown a confident summary and an "Agree" button may agree by default. Agreement should not be treated as ground truth without checking.
+- **Provider variance.** Claude, Gemini and Groq can reason differently on identical evidence. The "Re-investigate live" feature is a cross-check, not a benchmark.
+
+**Next checks, in order:** (1) run a larger, randomly drawn sample, (2) slice false positives by device, email domain, region and new vs existing accounts, (3) calibrate scores and set the threshold from costs, (4) audit a random sample of auto-approved transactions.
+
 ## What's not yet built
 
 - **Scale:** 50 cases run, 48 investigated, 2 pending a retry once free-tier quota resets. Next: go past 50 for a representative sample.
@@ -78,14 +105,14 @@ Browse every case's SHAP evidence and the agent's full tool-call trail, replay a
 
 ## Setup
 
-> TODO: add install steps and run order. Files in this repo:
->
-> - `ieee_cis_pipeline.py`: feature engineering and model training
-> - `model_comparison.py`: compares the models listed above
-> - `investigation_agent.py`: plain tool-calling agent loop
-> - `investigation_agent_langgraph.py`: same agent as a LangGraph state machine
-> - `feedback_loop.py`: turns analyst feedback into corrected labels
-> - `Fraud Investigation Agent.html`: the dashboard
+Files in this repo:
+
+- `ieee_cis_pipeline.py`: feature engineering and model training
+- `model_comparison.py`: compares the models listed above
+- `investigation_agent.py`: plain tool-calling agent loop
+- `investigation_agent_langgraph.py`: same agent as a LangGraph state machine
+- `feedback_loop.py`: turns analyst feedback into corrected labels
+- `Fraud Investigation Agent.html`: the dashboard
 
 The IEEE-CIS data is not included in this repo. Download it from the [Kaggle competition page](https://www.kaggle.com/c/ieee-fraud-detection/data) and accept its terms.
 
